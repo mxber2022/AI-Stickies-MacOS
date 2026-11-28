@@ -25,7 +25,7 @@ It's a single Swift file with no dependencies. On its own it uses about 30 MB of
 Every sticker has its own AI assistant, powered by Claude.
 
 1. Click a sticker, then click **✨** in its top bar.
-2. A chat window opens beside the sticker. Type a question and press Enter.
+2. A chat window opens beside the sticker. Type a question and press Enter. For a new line, press Shift+Enter (or Option+Enter).
 3. Claude answers, usually within a few seconds. Ask follow-up questions in the same chat.
 
 What it can do:
@@ -70,7 +70,7 @@ The first time you set a reminder, macOS asks for permission to show notificatio
 | Delete a sticker | **×** (asks first if it has writing on it) |
 | Set a reminder | 🔔 → pick a date and time → **Set reminder** |
 | Stop a ringing reminder | Click the sticker |
-| Ask Claude | ✨ on the sticker opens the chat beside it (it moves with the sticker). Type and press Enter; answers usually take a few seconds. The pencil icon starts a new conversation, **×** or Esc closes the chat. You can select and copy answers. |
+| Ask Claude | ✨ on the sticker opens the chat beside it (it moves with the sticker). Type and press Enter to send; Shift+Enter starts a new line. Answers usually take a few seconds. The pencil icon starts a new conversation, **×** or Esc closes the chat. You can select and copy answers. |
 | Hide or show everything | Menu bar icon → **Hide all stickers** / **Show all stickers** |
 | Change wallpaper, sticker style or font | Menu bar icon → **Change wallpaper…** / **Sticker style** / **Font** |
 | Show someone's X posts | Menu bar icon → **Add X feed…** → type their username. Log in to X inside the panel once. |

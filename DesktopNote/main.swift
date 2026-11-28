@@ -355,16 +355,33 @@ final class SiriBorder: NSView {
     }
 }
 
+// MARK: - Chat input: a small multi-line text box with a placeholder
+
+final class ChatInputView: NSTextView {
+    var placeholder = "Ask Claude…"
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty else { return }
+        let pad = textContainer?.lineFragmentPadding ?? 0
+        (placeholder as NSString).draw(
+            at: NSPoint(x: textContainerInset.width + pad, y: textContainerInset.height),
+            withAttributes: [.font: font ?? .systemFont(ofSize: 13), .foregroundColor: inkColor.withAlphaComponent(0.4)])
+    }
+}
+
 // MARK: - Chat window (opens beside a sticker from its ✨ button)
 
-final class ChatPanel: NSObject, NSTextFieldDelegate {
+final class ChatPanel: NSObject, NSTextViewDelegate {
     unowned let sticker: Sticker
     let window: StickerWindow
     let paper = NSView()
     let glass = NSVisualEffectView()
     let transcript = NSTextView(frame: .zero)
-    let input = NSTextField()
+    let input = ChatInputView(frame: .zero)
+    let inputScroll = NSScrollView()
     let inputBox = NSView()
+    var inputBoxHeight: NSLayoutConstraint!
+    static let lineHeight: CGFloat = 17, maxInputLines: CGFloat = 6
     let titleLabel = NSTextField(labelWithString: "Claude")
     let border = SiriBorder(frame: .zero)
     var buttons: [NSButton] = []
@@ -443,16 +460,27 @@ final class ChatPanel: NSObject, NSTextFieldDelegate {
         inputBox.layer?.borderWidth = 1
         inputBox.translatesAutoresizingMaskIntoConstraints = false
         paper.addSubview(inputBox)
-        input.isBordered = false
+        // Enter sends; Shift+Enter (or Option+Enter) starts a new line. The box grows up to 6 lines, then scrolls.
         input.drawsBackground = false
-        input.focusRingType = .none
+        input.isRichText = false
+        input.allowsUndo = true
         input.font = .systemFont(ofSize: 13)
-        input.cell?.isScrollable = true
-        input.cell?.wraps = false
+        input.textContainerInset = NSSize(width: 0, height: 0)
+        input.isAutomaticQuoteSubstitutionEnabled = false
+        input.isVerticallyResizable = true
+        input.isHorizontallyResizable = false
+        input.autoresizingMask = [.width]
+        input.textContainer?.widthTracksTextView = true
         input.delegate = self
-        input.translatesAutoresizingMaskIntoConstraints = false
-        inputBox.addSubview(input)
+        inputScroll.drawsBackground = false
+        inputScroll.hasVerticalScroller = true
+        inputScroll.autohidesScrollers = true
+        inputScroll.scrollerStyle = .overlay
+        inputScroll.documentView = input
+        inputScroll.translatesAutoresizingMaskIntoConstraints = false
+        inputBox.addSubview(inputScroll)
         inputBox.addSubview(send)
+        inputBoxHeight = inputBox.heightAnchor.constraint(equalToConstant: 34)
 
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: paper.topAnchor),
@@ -474,12 +502,13 @@ final class ChatPanel: NSObject, NSTextFieldDelegate {
             inputBox.leadingAnchor.constraint(equalTo: paper.leadingAnchor, constant: 10),
             inputBox.trailingAnchor.constraint(equalTo: paper.trailingAnchor, constant: -10),
             inputBox.bottomAnchor.constraint(equalTo: paper.bottomAnchor, constant: -10),
-            inputBox.heightAnchor.constraint(equalToConstant: 34),
-            input.leadingAnchor.constraint(equalTo: inputBox.leadingAnchor, constant: 10),
-            input.centerYAnchor.constraint(equalTo: inputBox.centerYAnchor),
-            input.trailingAnchor.constraint(equalTo: send.leadingAnchor, constant: -6),
+            inputBoxHeight,
+            inputScroll.leadingAnchor.constraint(equalTo: inputBox.leadingAnchor, constant: 10),
+            inputScroll.topAnchor.constraint(equalTo: inputBox.topAnchor, constant: 8),
+            inputScroll.bottomAnchor.constraint(equalTo: inputBox.bottomAnchor, constant: -8),
+            inputScroll.trailingAnchor.constraint(equalTo: send.leadingAnchor, constant: -6),
             send.trailingAnchor.constraint(equalTo: inputBox.trailingAnchor, constant: -7),
-            send.centerYAnchor.constraint(equalTo: inputBox.centerYAnchor),
+            send.bottomAnchor.constraint(equalTo: inputBox.bottomAnchor, constant: -8),   // stays by the last line
         ])
         border.frame = paper.bounds
         border.autoresizingMask = [.width, .height]
@@ -499,9 +528,8 @@ final class ChatPanel: NSObject, NSTextFieldDelegate {
         inputBox.layer?.backgroundColor = inkColor.withAlphaComponent(0.07).cgColor
         inputBox.layer?.borderColor = inkColor.withAlphaComponent(0.15).cgColor
         input.textColor = inkColor
-        input.placeholderAttributedString = NSAttributedString(string: "Ask Claude…", attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: inkColor.withAlphaComponent(0.4)])
-        (input.currentEditor() as? NSTextView)?.insertionPointColor = inkColor
+        input.insertionPointColor = inkColor
+        input.needsDisplay = true
         render()
     }
 
@@ -567,11 +595,23 @@ final class ChatPanel: NSObject, NSTextFieldDelegate {
     }
 
     @objc func sendMessage() {
-        let q = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        input.stringValue = ""
+        input.string = ""
+        fitInput()
         sticker.ask(q)
     }
+
+    /// Grows the typing box with its text, up to a few lines.
+    func fitInput() {
+        guard let lm = input.layoutManager, let tc = input.textContainer else { return }
+        lm.ensureLayout(for: tc)
+        let textH = max(ChatPanel.lineHeight, ceil(lm.usedRect(for: tc).height))
+        inputBoxHeight.constant = min(textH, ChatPanel.lineHeight * ChatPanel.maxInputLines) + 16
+        input.scrollRangeToVisible(input.selectedRange())
+    }
+
+    func textDidChange(_ n: Notification) { fitInput(); input.needsDisplay = true }
 
     @objc func newConversation() {
         guard !sticker.asking else { NSSound.beep(); return }
@@ -582,9 +622,17 @@ final class ChatPanel: NSObject, NSTextFieldDelegate {
         window.makeFirstResponder(input)
     }
 
-    // Enter sends, Esc closes.
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(NSResponder.insertNewline(_:)) { sendMessage(); return true }
+    // Enter sends, Shift+Enter or Option+Enter adds a new line, Esc closes.
+    func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+        if sel == #selector(NSResponder.insertNewline(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) {
+            let mods = NSApp.currentEvent?.modifierFlags ?? []
+            if mods.contains(.shift) || mods.contains(.option) || sel == #selector(NSResponder.insertLineBreak(_:)) {
+                tv.insertNewlineIgnoringFieldEditor(nil)
+            } else {
+                sendMessage()
+            }
+            return true
+        }
         if sel == #selector(NSResponder.cancelOperation(_:)) { closeChat(); return true }
         return false
     }
