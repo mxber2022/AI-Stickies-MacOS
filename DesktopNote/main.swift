@@ -59,18 +59,13 @@ let fontChoices: [(String, String, CGFloat)] = [
     ("Snell Roundhand — joined-up cursive", "SnellRoundhand", 23),
     ("Plain (no handwriting)", "system", 18),
 ]
-// Text size for stickers and their chats (1 = normal). Changed from the menu or with ⌘+ / ⌘− / ⌘0.
+// Text sizes a sticker can have (1 = normal). Each sticker keeps its own; change it with the Aa button or ⌘+ / ⌘− / ⌘0.
 let textScaleSteps: [CGFloat] = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2]
-var textScale: CGFloat = {
-    let v = UserDefaults.standard.double(forKey: "textScale")
-    return v > 0 ? CGFloat(v) : 1
-}()
-func makeFont(_ name: String) -> NSFont {
-    let size = (fontChoices.first { $0.1 == name }?.2 ?? 19) * textScale
+func makeFont(_ name: String, scale: CGFloat = 1) -> NSFont {
+    let size = (fontChoices.first { $0.1 == name }?.2 ?? 19) * scale
     return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size)
 }
 var stickerFontName = UserDefaults.standard.string(forKey: "stickerFont") ?? "Noteworthy-Light"
-var stickerFont = makeFont(stickerFontName)
 // How see-through the stickers are: 0 = fully clear, 1 = solid frosted glass.
 let glassOpacity: CGFloat = 0.4
 let stickerLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
@@ -83,6 +78,7 @@ struct StickerData: Codable {
     var remindAt: Double? = nil      // reminder time (seconds since 1970), nil = no reminder
     var agentSession: String? = nil  // this sticker's Claude conversation (Claude Code session id)
     var chat: [ChatLine]? = nil      // the conversation as shown in its chat window
+    var textScale: Double? = nil     // this sticker's text size (nil = normal)
     var frame: NSRect {
         get { NSRect(x: x, y: y, width: w, height: h) }
         set { x = newValue.minX; y = newValue.minY; w = newValue.width; h = newValue.height }
@@ -144,7 +140,7 @@ final class ResizeGrip: NSView {
         while let e = win.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type != .leftMouseUp {
             let m = NSEvent.mouseLocation
             var f = start
-            f.size.width = max(120, start.width + (m.x - startMouse.x))
+            f.size.width = max(160, start.width + (m.x - startMouse.x))
             f.size.height = max(70, start.height - (m.y - startMouse.y))
             f.origin.y = start.maxY - f.size.height
             win.setFrame(f, display: true)
@@ -162,7 +158,7 @@ final class StickerTextView: NSTextView {
         let pad = textContainer?.lineFragmentPadding ?? 0
         ("Write here…" as NSString).draw(
             at: NSPoint(x: textContainerInset.width + pad, y: textContainerInset.height),
-            withAttributes: [.font: stickerFont, .foregroundColor: inkColor.withAlphaComponent(0.4)])
+            withAttributes: [.font: font ?? makeFont(stickerFontName), .foregroundColor: inkColor.withAlphaComponent(0.4)])
     }
 }
 
@@ -534,7 +530,7 @@ final class ChatPanel: NSObject, NSTextViewDelegate {
         buttons.last?.contentTintColor = inkColor.withAlphaComponent(0.8)   // send
         inputBox.layer?.backgroundColor = inkColor.withAlphaComponent(0.07).cgColor
         inputBox.layer?.borderColor = inkColor.withAlphaComponent(0.15).cgColor
-        input.font = .systemFont(ofSize: 13 * textScale)
+        input.font = .systemFont(ofSize: 13 * sticker.scale)
         input.textColor = inkColor
         input.insertionPointColor = inkColor
         input.needsDisplay = true
@@ -545,8 +541,8 @@ final class ChatPanel: NSObject, NSTextViewDelegate {
     /// Redraws the conversation and scrolls to the newest message.
     func render() {
         let out = NSMutableAttributedString()
-        let body = NSFont.systemFont(ofSize: 13.5 * textScale)
-        let label = NSFont.systemFont(ofSize: 11 * textScale, weight: .semibold)
+        let body = NSFont.systemFont(ofSize: 13.5 * sticker.scale)
+        let label = NSFont.systemFont(ofSize: 11 * sticker.scale, weight: .semibold)
         let text = NSMutableParagraphStyle()
         text.lineSpacing = 2
         func add(name: String, _ msg: String, color: NSColor, first: Bool) {
@@ -829,7 +825,8 @@ final class Sticker: NSObject, NSTextViewDelegate, NSWindowDelegate, NSPopoverDe
         let delete = iconButton("xmark", "Delete sticker", #selector(deleteMe))
         bell = iconButton("bell", "Set a reminder", #selector(openReminder))
         let claude = iconButton("sparkles", "Ask Claude", #selector(toggleChat))
-        buttons = [add, bell, claude, delete]
+        let size = iconButton("textformat.size", "Text size", #selector(openSizeMenu(_:)))
+        buttons = [add, bell, claude, size, delete]
         buttons.forEach(bar.addSubview)
 
         let scroll = NSScrollView()
@@ -843,7 +840,7 @@ final class Sticker: NSObject, NSTextViewDelegate, NSWindowDelegate, NSPopoverDe
         textView.drawsBackground = false
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.font = stickerFont
+        textView.font = font
         textView.textColor = inkColor
         let shadow = NSShadow()   // soft shadow keeps text readable on bright wallpapers
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.6)
@@ -893,6 +890,8 @@ final class Sticker: NSObject, NSTextViewDelegate, NSWindowDelegate, NSPopoverDe
             claude.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             delete.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -14),
             delete.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            size.trailingAnchor.constraint(equalTo: delete.leadingAnchor, constant: -12),
+            size.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
 
             scroll.topAnchor.constraint(equalTo: bar.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: paper.leadingAnchor, constant: 6),
@@ -924,7 +923,7 @@ final class Sticker: NSObject, NSTextViewDelegate, NSWindowDelegate, NSPopoverDe
         paper.layer?.borderWidth = 1
         paper.layer?.borderColor = (light ? NSColor.black.withAlphaComponent(0.10)
                                           : NSColor.white.withAlphaComponent(0.08)).cgColor
-        textView.font = stickerFont
+        textView.font = font
         textView.textColor = inkColor
         textView.insertionPointColor = inkColor
         let shadow = NSShadow()
@@ -988,6 +987,32 @@ final class Sticker: NSObject, NSTextViewDelegate, NSWindowDelegate, NSPopoverDe
     }
 
     @objc func newSticker() { board.addSticker(near: window.frame) }
+
+    // MARK: Text size (each sticker has its own)
+
+    var scale: CGFloat { CGFloat(data.textScale ?? 1) }
+    var font: NSFont { makeFont(stickerFontName, scale: scale) }
+
+    func setScale(_ v: CGFloat) {
+        let c = min(max(v, textScaleSteps.first!), textScaleSteps.last!)
+        data.textScale = abs(c - 1) < 0.001 ? nil : Double(c)
+        board.scheduleSave()
+        applyTheme()          // also resizes this sticker's chat
+    }
+    @objc func biggerText() { setScale(textScaleSteps.first { $0 > scale + 0.001 } ?? textScaleSteps.last!) }
+    @objc func smallerText() { setScale(textScaleSteps.last { $0 < scale - 0.001 } ?? textScaleSteps.first!) }
+    @objc func defaultText() { setScale(1) }
+
+    @objc func openSizeMenu(_ sender: NSButton) {
+        let m = NSMenu()
+        for (title, sel, key) in [("Bigger", #selector(biggerText), "+"), ("Smaller", #selector(smallerText), "-"),
+                                  ("Default size", #selector(defaultText), "0")] {
+            m.addItem(withTitle: title, action: sel, keyEquivalent: key).target = self
+        }
+        m.addItem(.separator())
+        m.addItem(withTitle: "This sticker: \(Int((scale * 100).rounded()))%", action: nil, keyEquivalent: "").isEnabled = false
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
 
     // MARK: Ask Claude (chat window from the ✨ button)
 
@@ -1731,33 +1756,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @objc func pickFont(_ sender: NSMenuItem) {
         stickerFontName = sender.representedObject as? String ?? "Noteworthy-Light"
         UserDefaults.standard.set(stickerFontName, forKey: "stickerFont")
-        stickerFont = makeFont(stickerFontName)
         board.stickers.forEach { $0.applyTheme() }
         refreshFontChecks()
-    }
-
-    // MARK: Text size
-
-    var sizeLabel: NSMenuItem!
-
-    func setTextScale(_ v: CGFloat) {
-        textScale = min(max(v, textScaleSteps.first!), textScaleSteps.last!)
-        UserDefaults.standard.set(Double(textScale), forKey: "textScale")
-        stickerFont = makeFont(stickerFontName)
-        board.stickers.forEach { $0.applyTheme() }
-        sizeLabel?.title = "Size: \(Int((textScale * 100).rounded()))%"
-    }
-    @objc func biggerText() { setTextScale(textScaleSteps.first { $0 > textScale + 0.001 } ?? textScaleSteps.last!) }
-    @objc func smallerText() { setTextScale(textScaleSteps.last { $0 < textScale - 0.001 } ?? textScaleSteps.first!) }
-    @objc func defaultText() { setTextScale(1) }
-
-    /// Bigger / Smaller / Default size items (used in the menu bar menu and the hidden shortcut menu).
-    func addSizeItems(to m: NSMenu) {
-        for (title, sel, key) in [("Bigger", #selector(biggerText), "+"), ("Smaller", #selector(smallerText), "-"),
-                                  ("Default size", #selector(defaultText), "0")] {
-            let it = m.addItem(withTitle: title, action: sel, keyEquivalent: key)
-            it.target = self
-        }
     }
 
     func refreshFontChecks() {
@@ -1821,13 +1821,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         fontItem.submenu = fontMenu
         refreshFontChecks()
-        let sizeItem = menu.addItem(withTitle: "Text size", action: nil, keyEquivalent: "")
-        let sizeMenu = NSMenu()
-        addSizeItems(to: sizeMenu)
-        sizeMenu.addItem(.separator())
-        sizeLabel = sizeMenu.addItem(withTitle: "Size: \(Int((textScale * 100).rounded()))%", action: nil, keyEquivalent: "")
-        sizeLabel.isEnabled = false
-        sizeItem.submenu = sizeMenu
         menu.addItem(.separator())
         add("Line up all stickers", #selector(lineUp))
         add("Show saved file in Finder", #selector(reveal))
@@ -1946,14 +1939,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         editItem.submenu = edit
         NSApp.mainMenu = main
 
-        // ⌘+ (or ⌘=) / ⌘− / ⌘0 change the text size while you're typing in a sticker or chat.
+        // ⌘+ (or ⌘=) / ⌘− / ⌘0 change the text size of the sticker you're typing in (or whose chat you're in).
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let mods = e.modifierFlags.intersection([.command, .control, .option])
-            guard mods == .command, let self = self else { return e }
+            guard mods == .command, let self = self, let key = NSApp.keyWindow,
+                  let st = self.board.stickers.first(where: { $0.window === key || $0.chatPanel?.window === key })
+            else { return e }
             switch e.charactersIgnoringModifiers {
-            case "+", "=": self.biggerText()
-            case "-": self.smallerText()
-            case "0": self.defaultText()
+            case "+", "=": st.biggerText()
+            case "-": st.smallerText()
+            case "0": st.defaultText()
             default: return e
             }
             return nil
