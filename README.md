@@ -14,6 +14,7 @@ It's a single Swift file with no dependencies. On its own it uses about 30 MB of
 - **Frosted glass look.** The stickers are see-through, and the controls (drag bar, **+**, 🔔, ✨, **×**, resize corner) only appear when you click a sticker.
 - **Matches your wallpaper.** Light wallpapers get light stickers with dark text, and dark wallpapers get dark stickers with white text. This updates within about 3 seconds when you change the wallpaper. You can also force Light or Dark.
 - **Handwriting fonts.** Noteworthy is the default. You can also choose Bradley Hand, Chalkboard, Marker Felt, Snell Roundhand, or plain text.
+- **Text size.** Make the writing bigger or smaller (70% to 200%) for all stickers and their chats, from the menu or with ⌘+ / ⌘− / ⌘0.
 - **Reminders.** Set a date and time on any sticker. When it's due you get a notification and a chime that repeats for 30 seconds, and the sticker jumps in front of everything with a glowing orange edge until you click it. Reminders that came due while your Mac was asleep go off as soon as it wakes.
 - **Hide or show everything** with one click: stickers and X feeds. While they're hidden, the menu bar icon changes to a crossed-out eye. The app remembers which you chose.
 - **Change the wallpaper** from the menu. The app keeps a copy of the image so the wallpaper survives if the original is deleted.
@@ -73,6 +74,7 @@ The first time you set a reminder, macOS asks for permission to show notificatio
 | Ask Claude | ✨ on the sticker opens the chat beside it (it moves with the sticker). Type and press Enter to send; Shift+Enter starts a new line. Answers usually take a few seconds. The pencil icon starts a new conversation, **×** or Esc closes the chat. You can select and copy answers. |
 | Hide or show everything | Menu bar icon → **Hide all stickers** / **Show all stickers** |
 | Change wallpaper, sticker style or font | Menu bar icon → **Change wallpaper…** / **Sticker style** / **Font** |
+| Make text bigger or smaller | Menu bar icon → **Text size** → **Bigger** / **Smaller** / **Default size**, or while typing in a sticker or chat press ⌘+ (or ⌘=), ⌘− or ⌘0 |
 | Show someone's X posts | Menu bar icon → **Add X feed…** → type their username. Log in to X inside the panel once. |
 | Use an X feed panel | Click the panel to show its top bar and resize corner (they hide again when you click elsewhere). Drag the top bar to move it. Top bar: **‹** back, filter icon switches between **tweets only** (default) and the full page, **⟳** back to the profile and refresh, **×** removes the feed. Switch to the full page to log in. |
 | Find a lost sticker | Menu bar icon → **Line up all stickers** |
@@ -87,7 +89,7 @@ The first time you set a reminder, macOS asks for permission to show notificatio
 | Claude conversations | One per sticker: the messages are in `stickers.json`, and Claude's memory of them is in Claude Code's history for `~/Library/Application Support/DesktopNote/agent` |
 | X login | Stored by macOS for this app only (WebKit data for `local.desktopnote`) |
 | Wallpaper copies | `~/Desktop/life/wallpapers/` |
-| Font, style and hidden setting | macOS preferences (`local.desktopnote`) |
+| Font, text size, style and hidden setting | macOS preferences (`local.desktopnote`) |
 
 `stickers.json`, `feeds.json` and `wallpapers/` are listed in `.gitignore`, so your personal notes are never committed.
 

@@ -59,8 +59,14 @@ let fontChoices: [(String, String, CGFloat)] = [
     ("Snell Roundhand — joined-up cursive", "SnellRoundhand", 23),
     ("Plain (no handwriting)", "system", 18),
 ]
+// Text size for stickers and their chats (1 = normal). Changed from the menu or with ⌘+ / ⌘− / ⌘0.
+let textScaleSteps: [CGFloat] = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2]
+var textScale: CGFloat = {
+    let v = UserDefaults.standard.double(forKey: "textScale")
+    return v > 0 ? CGFloat(v) : 1
+}()
 func makeFont(_ name: String) -> NSFont {
-    let size = fontChoices.first { $0.1 == name }?.2 ?? 19
+    let size = (fontChoices.first { $0.1 == name }?.2 ?? 19) * textScale
     return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size)
 }
 var stickerFontName = UserDefaults.standard.string(forKey: "stickerFont") ?? "Noteworthy-Light"
@@ -381,7 +387,8 @@ final class ChatPanel: NSObject, NSTextViewDelegate {
     let inputScroll = NSScrollView()
     let inputBox = NSView()
     var inputBoxHeight: NSLayoutConstraint!
-    static let lineHeight: CGFloat = 17, maxInputLines: CGFloat = 6
+    static let maxInputLines: CGFloat = 6
+    var lineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: input.font ?? .systemFont(ofSize: 13))) }
     let titleLabel = NSTextField(labelWithString: "Claude")
     let border = SiriBorder(frame: .zero)
     var buttons: [NSButton] = []
@@ -527,17 +534,19 @@ final class ChatPanel: NSObject, NSTextViewDelegate {
         buttons.last?.contentTintColor = inkColor.withAlphaComponent(0.8)   // send
         inputBox.layer?.backgroundColor = inkColor.withAlphaComponent(0.07).cgColor
         inputBox.layer?.borderColor = inkColor.withAlphaComponent(0.15).cgColor
+        input.font = .systemFont(ofSize: 13 * textScale)
         input.textColor = inkColor
         input.insertionPointColor = inkColor
         input.needsDisplay = true
+        fitInput()
         render()
     }
 
     /// Redraws the conversation and scrolls to the newest message.
     func render() {
         let out = NSMutableAttributedString()
-        let body = NSFont.systemFont(ofSize: 13.5)
-        let label = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let body = NSFont.systemFont(ofSize: 13.5 * textScale)
+        let label = NSFont.systemFont(ofSize: 11 * textScale, weight: .semibold)
         let text = NSMutableParagraphStyle()
         text.lineSpacing = 2
         func add(name: String, _ msg: String, color: NSColor, first: Bool) {
@@ -606,8 +615,8 @@ final class ChatPanel: NSObject, NSTextViewDelegate {
     func fitInput() {
         guard let lm = input.layoutManager, let tc = input.textContainer else { return }
         lm.ensureLayout(for: tc)
-        let textH = max(ChatPanel.lineHeight, ceil(lm.usedRect(for: tc).height))
-        inputBoxHeight.constant = min(textH, ChatPanel.lineHeight * ChatPanel.maxInputLines) + 16
+        let textH = max(lineHeight, ceil(lm.usedRect(for: tc).height))
+        inputBoxHeight.constant = min(textH, lineHeight * ChatPanel.maxInputLines) + 16
         input.scrollRangeToVisible(input.selectedRange())
     }
 
@@ -1727,6 +1736,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         refreshFontChecks()
     }
 
+    // MARK: Text size
+
+    var sizeLabel: NSMenuItem!
+
+    func setTextScale(_ v: CGFloat) {
+        textScale = min(max(v, textScaleSteps.first!), textScaleSteps.last!)
+        UserDefaults.standard.set(Double(textScale), forKey: "textScale")
+        stickerFont = makeFont(stickerFontName)
+        board.stickers.forEach { $0.applyTheme() }
+        sizeLabel?.title = "Size: \(Int((textScale * 100).rounded()))%"
+    }
+    @objc func biggerText() { setTextScale(textScaleSteps.first { $0 > textScale + 0.001 } ?? textScaleSteps.last!) }
+    @objc func smallerText() { setTextScale(textScaleSteps.last { $0 < textScale - 0.001 } ?? textScaleSteps.first!) }
+    @objc func defaultText() { setTextScale(1) }
+
+    /// Bigger / Smaller / Default size items (used in the menu bar menu and the hidden shortcut menu).
+    func addSizeItems(to m: NSMenu) {
+        for (title, sel, key) in [("Bigger", #selector(biggerText), "+"), ("Smaller", #selector(smallerText), "-"),
+                                  ("Default size", #selector(defaultText), "0")] {
+            let it = m.addItem(withTitle: title, action: sel, keyEquivalent: key)
+            it.target = self
+        }
+    }
+
     func refreshFontChecks() {
         for it in fontItems { it.state = (it.representedObject as? String) == stickerFontName ? .on : .off }
     }
@@ -1788,6 +1821,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         fontItem.submenu = fontMenu
         refreshFontChecks()
+        let sizeItem = menu.addItem(withTitle: "Text size", action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu()
+        addSizeItems(to: sizeMenu)
+        sizeMenu.addItem(.separator())
+        sizeLabel = sizeMenu.addItem(withTitle: "Size: \(Int((textScale * 100).rounded()))%", action: nil, keyEquivalent: "")
+        sizeLabel.isEnabled = false
+        sizeItem.submenu = sizeMenu
         menu.addItem(.separator())
         add("Line up all stickers", #selector(lineUp))
         add("Show saved file in Finder", #selector(reveal))
@@ -1905,6 +1945,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         NSApp.mainMenu = main
+
+        // ⌘+ (or ⌘=) / ⌘− / ⌘0 change the text size while you're typing in a sticker or chat.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let mods = e.modifierFlags.intersection([.command, .control, .option])
+            guard mods == .command, let self = self else { return e }
+            switch e.charactersIgnoringModifiers {
+            case "+", "=": self.biggerText()
+            case "-": self.smallerText()
+            case "0": self.defaultText()
+            default: return e
+            }
+            return nil
+        }
     }
 }
 
