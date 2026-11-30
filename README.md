@@ -4,6 +4,8 @@
 
 Sticky notes that live on your macOS wallpaper. Type straight onto the desktop, add as many stickers as you like, set reminders, and ask Claude (AI) anything from any sticker. Everything saves itself automatically.
 
+<p align="center"><img src="DesktopNote/demo.gif" width="860" alt="Demo: click a sticker, open the AI chat with ✨, ask what to cook from a grocery list, Claude answers; then a reminder goes off on another sticker"></p>
+
 It's a single Swift file with no dependencies. On its own it uses about 30 MB of memory and no CPU while idle. Each X feed panel is a real web page and adds roughly 350 MB, plus a short burst of CPU when it refreshes (once an hour). While Claude is answering a question, Claude Code runs in the background for a few seconds and briefly uses a few hundred MB more.
 
 ## Features
@@ -109,6 +111,8 @@ This stops the app and removes the login item. Your `stickers.json` and `feeds.j
 DesktopNote/
   main.swift                      # the whole app
   make-icon.swift                 # draws the app icon (swift DesktopNote/make-icon.swift)
+  make-demo.swift                 # draws the README demo GIF (swift DesktopNote/make-demo.swift, needs ffmpeg)
+  demo.gif                        # the demo shown at the top of this README
   icon-preview.png                # 1024px preview of the icon
   DesktopNote.app/Contents/
     Info.plist                    # app bundle settings (no Dock icon)
