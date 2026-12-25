@@ -21,7 +21,7 @@ It's a single Swift file with no dependencies. On its own it uses about 30 MB of
 - **Hide or show everything** with one click: stickers and X feeds. While they're hidden, the menu bar icon changes to a crossed-out eye. The app remembers which you chose.
 - **Change the wallpaper** from the menu. The app keeps a copy of the image so the wallpaper survives if the original is deleted.
 - **X (Twitter) feeds.** Pin someone's X profile to your desktop in a frosted panel. By default it shows only their tweets: X's menus, profile header, suggestions, profile pictures, the person's name and @handle on their own posts (only the time is shown), the pinned post, the Grok and **…** buttons, and the reply/repost/like row under each post are hidden. It refreshes every hour while you're not using it, and you stay logged in between restarts.
-- **Stays on screen.** Stickers and feed panels can't get lost under the menu bar or off the edge of the screen.
+- **Stays on screen.** Stickers and feed panels can't get lost under the menu bar or off the edge of the screen. If macOS ever leaves them off screen (seen after a macOS update), the app notices within 30 seconds, or right after the Mac wakes or a display changes. It shows them again, or restarts itself if that doesn't work. What happened is written to `~/Library/Logs/AI Stickies.log`.
 
 ## Ask Claude (AI)
 

@@ -1606,6 +1606,116 @@ final class Board {
         for f in feeds {
             if hidden { f.window.orderOut(nil) } else { f.window.orderFrontRegardless() }
         }
+        if !hidden { checkWindowsSoon(1) }
+    }
+
+    // MARK: Self-repair for windows stuck off screen
+    //
+    // Rarely (seen after a macOS update), macOS keeps every sticker window off screen even
+    // though the app is showing them, and bringing them to the front again doesn't help.
+    // Restarting the app fixes it. So every 30 seconds, and after the Mac wakes, a display
+    // changes or the Space changes, the app checks: if the desktop is showing but none of
+    // its windows are, it shows them again; if they're still missing on the next check, it
+    // saves and restarts itself (at most once every 10 minutes). Events go to
+    // ~/Library/Logs/AI Stickies.log.
+
+    private var stuckCount = 0
+    private var pendingCheck: DispatchWorkItem?
+
+    func startWindowWatchdog() {
+        let t = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.checkWindows() }
+        t.tolerance = 5
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.checkWindowsSoon(4) }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.checkWindowsSoon(4) }
+    }
+
+    func checkWindowsSoon(_ delay: TimeInterval) {
+        pendingCheck?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.checkWindows() }
+        pendingCheck = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
+    }
+
+    // True when the desktop is on screen but none of the windows that should show are.
+    func windowsStuckOffScreen() -> Bool {
+        guard !hidden else { return false }
+        let ours = Set(stickers.map { $0.window.windowNumber } + feeds.map { $0.window.windowNumber })
+        guard !ours.isEmpty else { return false }
+        if let s = CGSessionCopyCurrentDictionary() as? [String: Any],
+           (s["CGSSessionScreenIsLocked"] as? Bool) == true || (s[kCGSessionOnConsoleKey as String] as? Bool) == false {
+            return false   // locked or switched to another user: nothing is on screen anyway
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return false }
+        let me = Int(getpid())
+        var desktopShowing = false
+        for w in list {
+            let pid = w[kCGWindowOwnerPID as String] as? Int ?? 0
+            let num = w[kCGWindowNumber as String] as? Int ?? 0
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            if pid == me && ours.contains(num) { return false }   // at least one is on screen: fine
+            // The wallpaper or Finder's desktop (layers below the stickers) is on screen.
+            if pid != me && layer < stickerLevel.rawValue && layer > Int(CGWindowLevelForKey(.minimumWindow)) { desktopShowing = true }
+        }
+        return desktopShowing
+    }
+
+    func checkWindows() {
+        guard windowsStuckOffScreen() else {
+            if stuckCount > 0 { logEvent("windows are back on screen") }
+            stuckCount = 0
+            return
+        }
+        stuckCount += 1
+        if stuckCount == 1 {
+            logEvent("windows stuck off screen: showing them again")
+            for w in stickers.map(\.window) + feeds.map(\.window) {
+                w.orderOut(nil)
+                w.level = stickerLevel
+                w.orderFrontRegardless()
+            }
+            checkWindowsSoon(5)
+            return
+        }
+        if stickers.contains(where: { $0.asking }) { checkWindowsSoon(10); return }   // don't lose a Claude answer
+        let last = UserDefaults.standard.double(forKey: "lastSelfRestart")
+        let now = Date().timeIntervalSince1970
+        guard now - last > 600 else {
+            if stuckCount == 2 { logEvent("still stuck, but restarted less than 10 minutes ago: not restarting again") }
+            return
+        }
+        logEvent("still stuck: restarting the app")
+        UserDefaults.standard.set(now, forKey: "lastSelfRestart")
+        restartApp()
+    }
+
+    func restartApp() {
+        save()
+        UserDefaults.standard.synchronize()
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == "local.desktopnote" {
+            exit(1)   // the login item (launchd) starts it again after an unsuccessful exit
+        }
+        // Started some other way: reopen it in a moment, then quit.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 2; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? p.run()
+        exit(0)
+    }
+
+    func logEvent(_ msg: String) {
+        let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Logs/AI Stickies.log")
+        let line = "\(ISO8601DateFormatter().string(from: Date()))  \(msg)\n"
+        NSLog("AI Stickies: %@", msg)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
     }
 
     // MARK: X feeds
@@ -1782,6 +1892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         board.applyHidden()
         UNUserNotificationCenter.current().delegate = self
         board.startReminderClock()
+        board.startWindowWatchdog()
     }
 
     func applicationWillTerminate(_ n: Notification) { board.save() }
